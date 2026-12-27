@@ -22,7 +22,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import {
   type CSSProperties,
   type ReactNode,
@@ -35,6 +35,8 @@ import {
 } from "react";
 
 import { cn } from "@/lib/utils";
+
+import styles from "./file-viewer-pdf.module.css";
 
 type FileSource = string | Blob | ArrayBuffer | Uint8Array;
 
@@ -1106,12 +1108,12 @@ function PdfPage({
 }) {
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
   const errorCallbackRef = useRef(onError);
   const [size, setSize] = useState(initialSize);
   const [nearViewport, setNearViewport] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
-  const [text, setText] = useState("");
   useEffect(() => {
     errorCallbackRef.current = onError;
   }, [onError]);
@@ -1128,15 +1130,16 @@ function PdfPage({
   }, [viewportRef]);
 
   useEffect(() => {
-    // Keep layout placeholders but release offscreen canvases to bound raster memory.
-    canvasHostRef.current?.replaceChildren();
-    if (!nearViewport) return undefined;
+    const canvasHost = canvasHostRef.current;
+    const textLayerHost = textLayerRef.current;
+    if (!nearViewport || !canvasHost || !textLayerHost) return undefined;
     let cancelled = false;
     let task: RenderTask | undefined;
+    let textLayer: TextLayer | undefined;
     setLoading(true);
     setError(null);
 
-    async function render() {
+    const render = async () => {
       try {
         const pdfPage = await pdf.getPage(page);
         if (cancelled) return;
@@ -1157,22 +1160,41 @@ function PdfPage({
         task = pdfPage.render({ canvas, viewport: scaled, transform: [ratio, 0, 0, ratio, 0, 0] });
         await task.promise;
         if (cancelled) return;
-        canvasHostRef.current?.replaceChildren(canvas);
+        canvasHost.replaceChildren(canvas);
         setLoading(false);
-        const content = await pdfPage.getTextContent();
-        if (!cancelled)
-          setText(content.items.map((item) => ("str" in item ? item.str : "")).join(" "));
+
+        try {
+          const { TextLayer: PdfTextLayer } = await import("pdfjs-dist");
+          if (cancelled) return;
+          textLayerHost.style.setProperty(
+            "--total-scale-factor",
+            String(scaled.scale * scaled.userUnit),
+          );
+          textLayer = new PdfTextLayer({
+            textContentSource: pdfPage.streamTextContent(),
+            container: textLayerHost,
+            viewport: scaled,
+          });
+          await textLayer.render();
+        } catch (nextError) {
+          if (cancelled) return;
+          textLayerHost.replaceChildren();
+          errorCallbackRef.current?.(nextError);
+        }
       } catch (nextError) {
         if (cancelled) return;
         setLoading(false);
         setError(nextError);
         errorCallbackRef.current?.(nextError);
       }
-    }
+    };
     void render();
     return () => {
       cancelled = true;
       task?.cancel();
+      textLayer?.cancel();
+      canvasHost.replaceChildren();
+      textLayerHost.replaceChildren();
     };
   }, [nearViewport, page, pdf, scale]);
 
@@ -1186,9 +1208,12 @@ function PdfPage({
       aria-busy={nearViewport && loading}
     >
       <div ref={canvasHostRef} />
-      <div className="sr-only" role="document" aria-label={`${name}, page ${page}`}>
-        {text}
-      </div>
+      <div
+        ref={textLayerRef}
+        className={styles.textLayer}
+        role="document"
+        aria-label={`${name}, page ${page}`}
+      />
       {nearViewport && (loading || !!error) && (
         <div className="absolute inset-0 flex items-center justify-center">
           {error ? (

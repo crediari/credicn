@@ -10,6 +10,8 @@ dependencies:
 files:
   - path: file-viewer.tsx
     type: registry:component
+  - path: file-viewer-pdf.module.css
+    type: registry:component
 ---
 
 Preview files in a responsive, accessible dialog. The component supports images, PDF, video,
@@ -18,7 +20,8 @@ and image rotation. The viewer uses the application’s dark theme even when the
 theme, with a `background/80` overlay. Click the backdrop outside the file to close it.
 The toolbar uses `position: absolute`, centered at the bottom, overlaying the preview without
 reserving space or reducing the viewing area. PDFs support continuous vertical scrolling, current
-and total page indicators, direct page navigation, zoom, and fit to screen. Images support zoom
+and total page indicators, direct page navigation, zoom, fit to screen, and selection and copying
+of embedded text. Scans need a text layer from OCR to support selection. Images support zoom
 and rotation; other formats show file details and downloads. Playback controls stay next to audio
 and video. PDFs use PDF.js rather than Chrome’s native reader or an iframe. PDF, text, and
 spreadsheets are processed in the browser.
@@ -94,6 +97,7 @@ to cancel when the viewer closes or switches files.
 ### PDF.js Worker
 
 The worker loads as a local asset through `pdfjs-dist/build/pdf.worker.min.mjs?url` (Vite).
+Serve the `.mjs` asset with a JavaScript content type such as `application/javascript`.
 For another bundler, adapt the import to its asset strategy or supply `pdfWorkerSrc` with an
 application-hosted worker URL using the **same version** as `pdfjs-dist`. Your CSP must allow
 the worker and file loading. The PDF is a read-only preview: form fields and internal links
